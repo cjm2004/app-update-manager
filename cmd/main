@@ -1,0 +1,54 @@
+#!/bin/bash
+set -u
+APP_ROOT="${TRIM_APPDEST:-/var/apps/fnos-update-manager}"
+DATA_ROOT="${TRIM_PKGVAR:-${TRIM_APPDATA:-/var/apps/fnos-update-manager/var}}"
+PID_FILE="$DATA_ROOT/manager.pid"
+LOG_FILE="$DATA_ROOT/manager.log"
+mkdir -p "$DATA_ROOT" "$DATA_ROOT/downloads" || exit 1
+
+find_python() {
+  for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  for candidate in /usr/local/bin/python3 /usr/bin/python3 /usr/local/apps/@appcenter/python312/bin/python3 /usr/local/apps/@appcenter/python312/target/bin/python3; do
+    if [ -x "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+case "${1:-}" in
+  start)
+    if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then exit 0; fi
+    PYTHON_BIN="$(find_python 2>/dev/null || true)"
+    if [ -z "$PYTHON_BIN" ]; then
+      printf '%s\n' "Python 3 interpreter not found; install fnOS application python312." >>"$LOG_FILE"
+      exit 1
+    fi
+    printf '%s %s\n' "Starting with" "$PYTHON_BIN" >>"$LOG_FILE"
+    UPDATE_MANAGER_DATA="$DATA_ROOT" UPDATE_MANAGER_PORT=18080 nohup "$PYTHON_BIN" "$APP_ROOT/main.py" >>"$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+    sleep 1
+    if ! kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+      printf '%s\n' "Python service exited during startup." >>"$LOG_FILE"
+      rm -f "$PID_FILE"
+      exit 1
+    fi
+    ;;
+  stop)
+    if [ -f "$PID_FILE" ]; then kill "$(cat "$PID_FILE")" 2>/dev/null || true; rm -f "$PID_FILE"; fi
+    ;;
+  status)
+    if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then echo "running"; exit 0; fi
+    echo "stopped"; exit 1
+    ;;
+  restart)
+    "$0" stop; sleep 1; "$0" start
+    ;;
+  *) echo "Usage: $0 {start|stop|status|restart}"; exit 1;;
+esac

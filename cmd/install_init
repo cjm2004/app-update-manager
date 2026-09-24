@@ -1,0 +1,4 @@
+#!/bin/bash
+set -u
+DATA_ROOT="${TRIM_PKGVAR:-${TRIM_APPDATA:-/var/apps/fnos-update-manager/var}}"
+mkdir -p "$DATA_ROOT" "$DATA_ROOT/downloads"

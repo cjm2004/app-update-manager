@@ -1,0 +1,10 @@
+# 仓库内统一使用 LF：cmd/ 下的生命周期脚本需在 fnOS(Linux) 上执行，CRLF 会导致执行失败。
+* text=auto eol=lf
+
+# 二进制文件不做换行符转换
+*.png binary
+*.jpg binary
+*.ico binary
+*.fpk binary
+*.exe binary
+*.db binary

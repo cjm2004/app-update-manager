@@ -1,0 +1,8 @@
+#!/bin/bash
+set -u
+DATA_ROOT="${TRIM_PKGVAR:-/var/apps/fnos-update-manager/var}"
+mkdir -p "$DATA_ROOT" "$DATA_ROOT/downloads" || exit 1
+umask 077
+printf '%s\n' "${wizard_admin_username:-}" > "$DATA_ROOT/.admin_username"
+printf '%s\n' "${wizard_admin_password:-}" > "$DATA_ROOT/.admin_password"
+exit 0

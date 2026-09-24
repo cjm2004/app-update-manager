@@ -1,0 +1,3 @@
+#!/bin/bash
+set -u
+"${TRIM_APPDEST:-/var/apps/fnos-update-manager}/cmd/main" start

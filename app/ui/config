@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "fnos-update-manager.Application": {
+      "title": "应用更新管理器",
+      "icon": "images/icon_{0}.png",
+      "type": "url",
+      "protocol": "http",
+      "port": "18080",
+      "url": "/",
+      "allUsers": false
+    }
+  }
+}

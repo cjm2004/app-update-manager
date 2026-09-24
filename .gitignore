@@ -1,0 +1,13 @@
+# 运行时数据：manager.db 含管理员凭据哈希与登录令牌，downloads 为已下载的更新包
+data/
+
+# 本地工作区数据（记忆、缓存等）
+.workbuddy/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# fnOS 打包工具二进制，请按 fnOS 官方文档自行获取 fnpack 并放入 tools/ 或 PATH
+tools/fnpack.exe
+tools/fnpack-*.exe
