@@ -31,7 +31,7 @@ STORAGE_DIR = os.path.join(DATA_DIR, "storage")
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 UI_DIR = os.path.join(APP_ROOT, "ui")
 PORT = int(os.environ.get("UPDATE_MANAGER_PORT", "18080"))
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.0.2"
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 WEBDAV_TIMEOUT = 8
 
@@ -73,6 +73,27 @@ def migrate_versions_columns(conn):
         if name not in existing:
             conn.execute("ALTER TABLE versions ADD COLUMN " + name + " " + ddl)
     conn.commit()
+
+
+def migrate_software_columns(conn):
+    """幂等迁移：software 增加「远端同步源」字段。"""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(software)")}
+    if "update_source" not in cols:
+        conn.execute("ALTER TABLE software ADD COLUMN update_source TEXT DEFAULT ''")
+    if "github_repo" not in cols:
+        conn.execute("ALTER TABLE software ADD COLUMN github_repo TEXT DEFAULT ''")
+    conn.commit()
+
+
+def ensure_sync_columns():
+    """服务启动时补齐 software 的同步源字段（幂等）。"""
+    with DB_LOCK, db() as conn:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(software)")}
+        if "update_source" not in cols:
+            conn.execute("ALTER TABLE software ADD COLUMN update_source TEXT DEFAULT ''")
+        if "github_repo" not in cols:
+            conn.execute("ALTER TABLE software ADD COLUMN github_repo TEXT DEFAULT ''")
+        conn.commit()
 
 
 def init_db():
@@ -1308,7 +1329,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not software:
                         return self.send_error_json("软件不存在或已停用", 404)
                     candidate = conn.execute("SELECT * FROM versions WHERE software_id=? AND channel=? AND is_latest=1", (software["id"], channel)).fetchone()
-                result = {"software": software["name"], "current_version": current, "update_available": bool(candidate and is_newer(current, candidate["version"])), "update_mode": "none"}
+                result = {"software": software["name"], "current_version": current, "update_available": bool(candidate and is_newer(current, candidate["version"])), "update_mode": "none", "update_source": software["update_source"] if "update_source" in software.keys() else "", "github_repo": software["github_repo"] if "github_repo" in software.keys() else ""}
                 if candidate:
                     result.update({"version_id": candidate["id"], "version": candidate["version"], "release_notes": candidate["release_notes"], "direct_url": candidate["direct_url"], "cloud_url": candidate["cloud_url"], "sha256": candidate["sha256"], "requires_restart": bool(candidate["requires_restart"]), "min_version": candidate["min_version"], "update_mode": candidate["update_mode"]})
                     if not result["direct_url"] and candidate["storage_url"]:
@@ -1409,6 +1430,92 @@ class Handler(BaseHTTPRequestHandler):
                     item = software_with_versions(cursor.lastrowid)
                 log("software_create", f"新增软件：{body['name']}")
                 return self.send_json(item, 201)
+            source_set = re.match(r"/api/software/(\d+)/source$", path)
+            if source_set and self.command == "POST":
+                sid = int(source_set.group(1))
+                # body 已在 do_POST 顶部解析过一次，这里必须复用，否则拿到空 body
+                source = str(body.get("update_source", "")).strip()
+                repo = str(body.get("github_repo", "")).strip()
+                if repo and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+                    return self.send_error_json("GitHub 仓库格式应为 owner/repo")
+                if source and not re.match(r"^https?://", source):
+                    return self.send_error_json("同步源地址需以 http:// 或 https:// 开头")
+                with DB_LOCK, db() as conn:
+                    if not conn.execute("SELECT id FROM software WHERE id=?", (sid,)).fetchone():
+                        return self.send_error_json("软件不存在", 404)
+                    conn.execute("UPDATE software SET update_source=?, github_repo=?, updated_at=? WHERE id=?", (source, repo, now(), sid))
+                    conn.commit()
+                log("software_source", "更新同步源：%s -> %s %s" % (sid, source, repo))
+                return self.send_json(software_with_versions(sid))
+
+            source_sync = re.match(r"/api/software/(\d+)/sync$", path)
+            if source_sync and self.command == "POST":
+                sid = int(source_sync.group(1))
+                import json as _json
+                with DB_LOCK, db() as conn:
+                    sw = conn.execute("SELECT * FROM software WHERE id=?", (sid,)).fetchone()
+                if not sw:
+                    return self.send_error_json("软件不存在", 404)
+                repo = (sw["github_repo"] or "").strip()
+                source = (sw["update_source"] or "").strip()
+                applied = None
+                try:
+                    # 优先用浏览器回传的 GitHub 结果（服务端出站被墙/慢时仍可用）
+                    supplied = (body or {}).get("remote") if isinstance(body, dict) else None
+                    if isinstance(supplied, dict) and supplied.get("version"):
+                        applied = {"version": str(supplied.get("version")).lstrip("v"),
+                                   "release_notes": str(supplied.get("release_notes") or "")[:2000],
+                                   "direct_url": str(supplied.get("direct_url") or ""),
+                                   "file_name": str(supplied.get("file_name") or ""),
+                                   "file_size": int(supplied.get("file_size") or 0),
+                                   "source": "client:" + str(supplied.get("repo") or repo)}
+                    if repo:
+                        api = "https://api.github.com/repos/" + repo + "/releases/latest"
+                        rq = urllib.request.Request(api, headers={"Accept": "application/vnd.github+json", "User-Agent": "fnOS-Update-Manager/" + APP_VERSION})
+                        with urllib.request.urlopen(rq, timeout=8) as resp:
+                            rel = _json.loads(resp.read().decode("utf-8"))
+                        tag = str(rel.get("tag_name") or "").lstrip("v")
+                        assets = rel.get("assets") or []
+                        asset = None
+                        for a in assets:
+                            if str(a.get("name", "")).lower().endswith((".fpk", ".apk")):
+                                asset = a; break
+                        if not asset and assets:
+                            asset = assets[0]
+                        if tag:
+                            applied = {"version": tag, "release_notes": (rel.get("body") or "")[:2000],
+                                       "direct_url": (asset or {}).get("browser_download_url", ""),
+                                       "file_name": (asset or {}).get("name", ""), "file_size": int((asset or {}).get("size") or 0),
+                                       "source": "github:" + repo}
+                    elif source:
+                        url = source.rstrip("/") + "/api/check-update?app_key=" + urllib.parse.quote(sw["app_key"]) + "&current_version=0.0.0&channel=" + urllib.parse.quote(sw["channel"] or "stable")
+                        rq = urllib.request.Request(url, headers={"User-Agent": "fnOS-Update-Manager/" + APP_VERSION})
+                        with urllib.request.urlopen(rq, timeout=8) as resp:
+                            info = _json.loads(resp.read().decode("utf-8"))
+                        if info.get("version"):
+                            applied = {"version": info["version"], "release_notes": info.get("release_notes") or "",
+                                       "direct_url": info.get("direct_url") or "", "cloud_url": info.get("cloud_url") or "",
+                                       "sha256": info.get("sha256") or "", "file_name": info.get("file_name") or "",
+                                       "file_size": int(info.get("file_size") or 0), "source": "manager:" + source}
+                    else:
+                        return self.send_error_json("该软件还没有配置同步源（update_source / github_repo）")
+                except Exception as exc:
+                    return self.send_error_json("同步失败：" + str(exc))
+                if not applied:
+                    return self.send_error_json("远端没有可用的版本信息")
+                # 注意：get_settings() 自己要拿 DB_LOCK，必须在进入下面的锁之前算好，否则死锁
+                default_mode = get_settings().get("default_update_mode", "optional")
+                with DB_LOCK, db() as conn:
+                    exists = conn.execute("SELECT id FROM versions WHERE software_id=? AND version=? AND channel=?", (sid, applied["version"], sw["channel"] or "stable")).fetchone()
+                    if not exists:
+                        conn.execute("UPDATE versions SET is_latest=0 WHERE software_id=? AND channel=?", (sid, sw["channel"] or "stable"))
+                        conn.execute("INSERT INTO versions(software_id,version,release_notes,direct_url,cloud_url,file_name,file_size,sha256,update_mode,min_version,channel,requires_restart,is_latest,published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                     (sid, applied["version"], applied.get("release_notes", ""), applied.get("direct_url", ""), applied.get("cloud_url", ""),
+                                      applied.get("file_name", ""), applied.get("file_size", 0), applied.get("sha256", ""),
+                                      default_mode, "", sw["channel"] or "stable", 0, 1, now()))
+                        conn.commit()
+                return self.send_json({"ok": True, "imported": not bool(exists), "version": applied["version"], "source": applied["source"], "direct_url": applied.get("direct_url", "")})
+
             version_create = re.match(r"/api/software/(\d+)/versions$", path)
             if version_create:
                 software_id = int(version_create.group(1))
@@ -1676,6 +1783,7 @@ def create_server():
 
 def main():
     init_db()
+    ensure_sync_columns()
     server, bind_mode = create_server()
     print(f"fnOS 应用更新管理器已启动：{bind_mode} :{PORT}", flush=True)
     try:

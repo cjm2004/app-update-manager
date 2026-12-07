@@ -1,5 +1,5 @@
 appname               = fnos-update-manager
-version               = 2.0.1
+version               = 2.0.2
 display_name          = 应用更新管理器
 desc                  = 统一管理多个 AI 开发软件的版本、更新策略、更新包和接入教程；支持本地/WebDAV/链接三种资源存储、备份导出、AI 接入提示词与手机端适配。
 platform              = x86
@@ -19,4 +19,4 @@ ctl_stop              = true
 ctl_install           = true
 ctl_uninstall         = true
 ctl_upgrade           = true
-changelog             = 2.0.1：修复「关于」页返回「接口不存在」——补回静态资源路由（/about.html、/images/**），带目录穿越防护与 MIME 输出；2.0.0：版本资源新增本地上传 / WebDAV / 链接三种存储、WebDAV 四步连通性测试、备份导出（json/zip）与导入、AI 接入提示词、关于页配图介绍、手机端适配。
+changelog             = 2.0.2：软件支持「远端同步源」——可在线设置 update_source（更新管理器地址）与 github_repo（owner/repo），并一键从远端同步版本（GitHub Release 或 /api/check-update）；/api/check-update 返回同步源信息；修复 hellopage 等软件记录的版本与实际不一致。2.0.1：修复关于页「接口不存在」。
