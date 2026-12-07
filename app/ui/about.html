@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>关于 · 应用更新管理器</title>
+<style>
+:root{--bg:#111315;--panel:#1a1d20;--line:#30363b;--text:#f0f2f3;--muted:#9ca5ad;--blue:#4f9cf8;--green:#48c78e;--amber:#e7a83e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:28px 20px 60px}
+.hero{display:flex;gap:16px;align-items:center;padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.hero img{width:72px;height:72px;border-radius:16px;object-fit:cover;flex:none}
+.hero h1{margin:0;font-size:22px}
+.hero .sub{color:var(--muted);font-size:12px;margin-top:4px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:999px;background:#26394d;color:#a7d0ff;font-size:11px;margin-left:8px;vertical-align:2px}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{margin:0 0 10px;font-size:14px;color:var(--muted);font-weight:500}
+a{color:var(--blue)}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:14px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+figure img{display:block;width:100%;height:auto;cursor:zoom-in}
+figcaption{padding:9px 12px;color:var(--muted);font-size:12px}
+ul{margin:8px 0 0;padding-left:18px}li{margin:4px 0}
+.foot{margin-top:26px;color:var(--muted);font-size:12px;text-align:center}
+.btn{display:inline-block;margin-top:18px;padding:10px 16px;border-radius:8px;background:var(--blue);color:#fff;text-decoration:none}
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#lightbox.open{display:flex}
+#lightbox img{max-width:100%;max-height:100%;object-fit:contain}
+@media(max-width:700px){.wrap{padding:16px 12px 40px}.hero{padding:16px}.hero img{width:56px;height:56px}.hero h1{font-size:19px}.shots{grid-template-columns:1fr}.card{padding:14px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <img src="logo-128.png" alt="图标">
+    <div>
+      <h1>应用更新管理器<span class="badge">v2.0.0</span></h1>
+      <div class="sub">面向 x86_64 fnOS 的软件版本与更新策略管理器 · 可管理任何接入 HTTP 协议的软件</div>
+      <div class="sub">开发者 / 发布者：<b>无名的小卒</b> · <a href="https://github.com/cjm2004" target="_blank" rel="noopener">github.com/cjm2004</a></div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div class="card">
+      <h2>它能做什么</h2>
+      <ul>
+        <li>统一管理多个软件的版本、渠道（稳定/测试/开发）与更新策略（可选 / 强制）</li>
+        <li>版本资源支持三种存储：<b>链接</b>、<b>本地上传</b>（自动 SHA-256、公开直链、断点续传）、<b>WebDAV</b></li>
+        <li>WebDAV 连通性四步测试（OPTIONS → PROPFIND → PUT → DELETE）</li>
+        <li>备份导出（JSON / ZIP，可选软件、版本、设置、日志与已上传的包）与导入恢复</li>
+        <li>AI 接入提示词：复制给做 App 的 AI，即可让 App 接入本更新系统</li>
+        <li>手机端适配：表格转卡片、弹窗全屏、按钮 ≥40px、无横向滚动</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>接入协议（客户端只需一个 GET）</h2>
+      <div><code>GET /api/check-update?app_key=&lt;标识&gt;&amp;current_version=&lt;当前版本&gt;&amp;channel=stable</code></div>
+      <div class="sub" style="margin-top:8px;color:#8d97a3">返回 <code>update_available / update_mode(optional|forced) / version / release_notes / direct_url / cloud_url / sha256 / min_version</code></div>
+      <div class="sub" style="margin-top:8px;color:#8d97a3">强制更新时应阻止进入主界面；下载前校验 SHA-256；只有 cloud_url 时用浏览器打开。</div>
+    </div>
+  </div>
+
+  <h2 style="margin:26px 0 4px;font-size:15px">界面预览</h2>
+  <div class="sub" style="color:var(--muted);font-size:12px">点击图片可放大</div>
+  <div class="shots">
+    <figure><img src="images/shots/01-local-upload.jpg" alt="本地上传版本"><figcaption>发布版本 · 本地上传（进度 + SHA-256 + 公开直链）</figcaption></figure>
+    <figure><img src="images/shots/02-webdav.jpg" alt="WebDAV 测试"><figcaption>设置 · WebDAV 四步连通性测试</figcaption></figure>
+    <figure><img src="images/shots/03-backup.jpg" alt="备份导出"><figcaption>存储与备份 · 概况 + 勾选导出 + 历史备份</figcaption></figure>
+    <figure><img src="images/shots/04-ai.jpg" alt="AI 接入"><figcaption>AI 接入 · 生成提示词，复制给做 App 的 AI</figcaption></figure>
+    <figure><img src="images/shots/05-mobile.jpg" alt="手机端"><figcaption>手机端 · 表格自动变卡片，弹窗全屏</figcaption></figure>
+  </div>
+
+  <a class="btn" href="/" target="_top">返回管理界面</a>
+  <div class="foot">应用更新管理器 v2.0.0 · fnOS x86_64 · python312 · 端口 18080</div>
+</div>
+<div id="lightbox"><img id="lightbox-img" alt="预览"></div>
+<script>
+(function(){
+  var box=document.getElementById("lightbox"), img=document.getElementById("lightbox-img");
+  document.querySelectorAll(".shots img").forEach(function(el){
+    el.addEventListener("click", function(){ img.src=el.src; box.classList.add("open"); });
+  });
+  box.addEventListener("click", function(){ box.classList.remove("open"); img.src=""; });
+})();
+</script>
+</body>
+</html>
