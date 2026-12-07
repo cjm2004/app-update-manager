@@ -31,7 +31,7 @@ STORAGE_DIR = os.path.join(DATA_DIR, "storage")
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 UI_DIR = os.path.join(APP_ROOT, "ui")
 PORT = int(os.environ.get("UPDATE_MANAGER_PORT", "18080"))
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 WEBDAV_TIMEOUT = 8
 
@@ -275,7 +275,11 @@ def revoke_session(token):
 
 
 def is_public_path(path):
-    return path in ("/", "/index.html", "/logo.png", "/logo-128.png", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/check-update") or path.startswith("/static/") or path.startswith("/files/") or path == "/favicon.ico"
+    if path in ("/", "/index.html", "/logo.png", "/logo-128.png", "/favicon.ico", "/about.html",
+                "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/check-update"):
+        return True
+    # 静态资源（关于页、截图、样式脚本、入口图标）不含业务数据，直接放行
+    return path.startswith("/static/") or path.startswith("/files/") or path.startswith("/images/")
 
 
 def require_auth(handler):
@@ -1333,6 +1337,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not task:
                     return self.send_error_json("下载任务不存在", 404)
                 return self.send_json(task)
+            # 静态资源兜底：/about.html、/images/** 等 UI 目录下的真实文件
+            if self.serve_ui_path():
+                return
             return self.send_error_json("接口不存在", 404)
         except Exception as exc:
             return self.send_error_json(str(exc), 500)
@@ -1524,6 +1531,42 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
         except Exception as exc:
             return self.send_error_json(str(exc), 500)
+
+    def serve_ui_path(self):
+        """静态资源兜底：把 UI_DIR 下的文件（/about.html、/images/** 等）按 MIME 输出。
+        命中返回 True；未命中或越权路径返回 False，由调用方继续 404。"""
+        try:
+            raw = urllib.parse.unquote(self.path.split("?", 1)[0])
+        except Exception:
+            return False
+        rel = raw.lstrip("/")
+        if not rel or rel.startswith("api/") or rel.startswith("files/"):
+            return False
+        parts = rel.split("/")
+        if any(seg in ("", ".", "..") for seg in parts):
+            return False
+        base = os.path.realpath(UI_DIR)
+        target = os.path.realpath(os.path.join(base, rel))
+        if not (target == base or target.startswith(base + os.sep)):
+            return False
+        if not os.path.isfile(target):
+            return False
+        ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
+        try:
+            with open(target, "rb") as fh:
+                data = fh.read()
+        except Exception:
+            return False
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            self.send_header("Cache-Control", "no-cache")
+        else:
+            self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+        return True
 
     def serve_file(self, path, content_type):
         if not os.path.isfile(path):
