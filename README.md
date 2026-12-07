@@ -73,3 +73,13 @@ bash tools/build-fpk.sh
 
 ### 7. 升级注意
 应用中心对**已安装**应用调用 `install-fpk` 会直接返回 “is installed”（不升级）。升级请用应用中心界面里的安装/升级入口，或先卸载再安装（数据目录 `/vol1/@appdata/fnos-update-manager` 会保留，管理员账号与数据库都在其中）。
+
+## 本机升级（保数据）
+
+飞牛的 `install-fpk` 对已安装应用只会回 “is installed”，`uninstall` 子命令在该版本是空壳；但 `install-local` 会走完整流程：**停止 → 卸载 → 安装 → 启动**，且 `TRIM_PKGVAR`（`/vol1/@appdata/fnos-update-manager`）不会被删除。
+
+```bash
+sudo bash tools/upgrade-local.sh     # 内部就是 appcenter-cli install-local --dir .
+```
+
+升级后 `appcenter-cli list` 会显示新版本号；管理员账号、`manager.db`、`backups/`、`storage/`（已上传的更新包）都保留。
